@@ -82,6 +82,18 @@ pub enum Error {
 
     /// The commit message is empty
     EmptyMessage,
+
+    /// The index file is broken
+    CorruptIndex {
+        /// What is wrong
+        what: &'static str,
+    },
+
+    /// The index uses a feature wik does not support
+    UnsupportedIndex {
+        /// The feature, like "index versions 3 and 4"
+        what: &'static str,
+    },
 }
 
 /// `wik::Result<T>` is short for `Result<T, wik::Error>`
@@ -134,6 +146,10 @@ impl fmt::Display for Error {
             }
             Self::EmptyMessage => {
                 write!(f, "Aborting commit due to empty commit message.")
+            }
+            Self::CorruptIndex { what } => write!(f, "index file corrupt: {what}"),
+            Self::UnsupportedIndex { what } => {
+                write!(f, "the index uses {what}, which wik does not support")
             }
         }
     }
