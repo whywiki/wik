@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 
 use tempfile::TempDir;
 
@@ -19,6 +20,12 @@ fn repository(tmp: &TempDir, name: &str) -> PathBuf {
     repo
 }
 
+/// Adds every file in `repo` then commits them with `message`
+fn add_and_commit(repo: &Path, message: &str) -> Output {
+    wik(repo, &["add", "."]);
+    wik(repo, &["commit", "-m", message])
+}
+
 /// The first 7 characters of the commit that `main` points to
 fn main_short_id(repo: &Path) -> String {
     let id = fs::read_to_string(repo.join(".git/refs/heads/main")).expect("main is missing");
@@ -30,7 +37,7 @@ fn first_commit_is_a_root_commit() {
     let tmp = TempDir::new().unwrap();
     let repo = repository(&tmp, "repo");
 
-    let output = wik(&repo, &["commit", "-m", "first commit"]);
+    let output = add_and_commit(&repo, "first commit");
 
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
@@ -45,10 +52,10 @@ fn first_commit_is_a_root_commit() {
 fn next_commit_is_not_a_root_commit() {
     let tmp = TempDir::new().unwrap();
     let repo = repository(&tmp, "repo");
-    wik(&repo, &["commit", "-m", "first commit"]);
+    add_and_commit(&repo, "first commit");
     fs::write(repo.join("a.txt"), "two\n").unwrap();
 
-    let output = wik(&repo, &["commit", "-m", "second\ncommit\n\nmore text"]);
+    let output = add_and_commit(&repo, "second\ncommit\n\nmore text");
 
     assert_eq!(output.status.code(), Some(0));
     let short_id = main_short_id(&repo);
@@ -70,7 +77,8 @@ fn works_from_a_subfolder() {
         fs::write(repo.join("src/main.rs"), "fn main() {}\n").unwrap();
     }
 
-    wik(&top, &["commit", "-m", "first commit"]);
+    add_and_commit(&top, "first commit");
+    wik(&sub, &["add", "."]);
     let output = wik(&sub.join("src"), &["commit", "-m", "first commit"]);
 
     assert_eq!(output.status.code(), Some(0));
@@ -81,13 +89,13 @@ fn works_from_a_subfolder() {
 fn detached_head_is_shown() {
     let tmp = TempDir::new().unwrap();
     let repo = repository(&tmp, "repo");
-    wik(&repo, &["commit", "-m", "first commit"]);
+    add_and_commit(&repo, "first commit");
     // Detach HEAD: write the commit id into HEAD itself
     let main = fs::read_to_string(repo.join(".git/refs/heads/main")).unwrap();
     fs::write(repo.join(".git/HEAD"), &main).unwrap();
     fs::write(repo.join("a.txt"), "two\n").unwrap();
 
-    let output = wik(&repo, &["commit", "-m", "second commit"]);
+    let output = add_and_commit(&repo, "second commit");
 
     assert_eq!(output.status.code(), Some(0));
     let head = fs::read_to_string(repo.join(".git/HEAD")).unwrap();
@@ -102,7 +110,7 @@ fn empty_message_is_fatal() {
     let tmp = TempDir::new().unwrap();
     let repo = repository(&tmp, "repo");
 
-    let output = wik(&repo, &["commit", "-m", "  "]);
+    let output = add_and_commit(&repo, "  ");
 
     assert_eq!(output.status.code(), Some(128));
     assert_eq!(
@@ -131,7 +139,7 @@ fn held_lock_is_fatal() {
     fs::create_dir_all(lock.parent().unwrap()).unwrap();
     fs::write(&lock, "").unwrap();
 
-    let output = wik(&repo, &["commit", "-m", "first commit"]);
+    let output = add_and_commit(&repo, "first commit");
 
     assert_eq!(output.status.code(), Some(128));
     assert!(
@@ -139,7 +147,22 @@ fn held_lock_is_fatal() {
         "unexpected stderr: {}",
         stderr(&output)
     );
-    // Their lock is still there, and main was not created.
+    // Their lock is still there and main was not created
     assert!(lock.exists());
     assert!(!repo.join(".git/refs/heads/main").exists());
+}
+
+#[test]
+fn nothing_added_is_fatal() {
+    let tmp = TempDir::new().unwrap();
+    // The file is in the folder but it was never added
+    let repo = repository(&tmp, "repo");
+
+    let output = wik(&repo, &["commit", "-m", "first commit"]);
+
+    assert_eq!(output.status.code(), Some(128));
+    assert_eq!(
+        stderr(&output),
+        "fatal: nothing to commit (create/copy files and use \"wik add\" to track)\n"
+    );
 }

@@ -1,14 +1,15 @@
-//! Making a commit of the working folder.
+//! Making a commit of the index.
 //!
 //! It joins the pieces from the earlier steps:
-//! 1. `snapshot` stores the files and gives a tree
+//! 1. The index gives the tree
 //! 2. `Refs` tells which commit `HEAD` is on
 //! 3. `store_commit` stores the new commit
 //! 4. `update_ref` moves the branch to it
 
 use std::path::Path;
 
-use crate::{Commit, Database, Error, Head, ObjectId, Refs, Result, Signature, snapshot};
+use crate::tree_builder::store_tree;
+use crate::{Commit, Database, Error, Head, Index, ObjectId, Refs, Result, Signature};
 
 /// What [`commit`] did
 #[derive(Debug)]
@@ -21,9 +22,9 @@ pub struct CommitOutcome {
     pub root: bool,
 }
 
-/// Commits every file in `root` of the working folder of the repository in
-/// `git_dir`. Parent is the commit that `HEAD` is on and the branch
-/// (or a detached `HEAD`) moves to the new commit.
+/// Commits the files in the index of the repository in `git_dir`. Parent
+/// is the commit that `HEAD` is on and the branch (or a detached `HEAD`)
+/// moves to the new commit.
 ///
 /// The message is stored as it is so the caller adds the newline at the
 /// end.
@@ -32,9 +33,9 @@ pub struct CommitOutcome {
 ///
 /// Returns [`Error::EmptyMessage`] if the message is only whitespace
 /// [`Error::RefChanged`] if someone else moved the branch while we were
-/// working and the errors of [`snapshot`] and [`Refs`].
+/// working, the errors of [`Index`] and [`Refs`] and
+/// [`Error::NothingToCommit`] for a first commit with an empty index.
 pub fn commit(
-    root: &Path,
     git_dir: &Path,
     database: &Database,
     author: Signature,
@@ -51,11 +52,27 @@ pub fn commit(
     let head = refs.read_head()?;
     let parent = refs.read_ref(head.ref_name())?;
 
-    let tree = snapshot(root, database)?;
+    // The tree is made from the index
+    let index = Index::read(&git_dir.join("index"), database.hasher())?;
+
+    // First commit with nothing in it is refused
+    if parent.is_none() && index.entries().next().is_none() {
+        return Err(Error::NothingToCommit);
+    }
+
+    // Get files from the index
+    let mut files = Vec::new();
+    for entry in index.entries() {
+        files.push((entry.path.clone(), entry.mode, entry.id));
+    }
+    // Store the tree for new files
+    let tree = store_tree(files, database)?;
+
     let parents = match parent {
         Some(id) => vec![id],
         None => Vec::new(),
     };
+
     let id = database.store_commit(Commit {
         tree,
         parents,
