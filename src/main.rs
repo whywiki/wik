@@ -168,17 +168,11 @@ fn run(cli: Cli) -> wik::Result<()> {
         Command::Commit { message } => {
             let git_dir = wik::find_git_dir(&env::current_dir()?)?;
 
-            // in practice else never runs
-            let Some(root) = git_dir.parent() else {
-                return Err(Error::NotARepository);
-            };
-
             let database = Database::new(&git_dir, hasher);
 
             let (author, committer) = author_and_committer(|name| env::var(name).ok(), wik::now())?;
 
             let outcome = wik::commit(
-                root,
                 &git_dir,
                 &database,
                 author,
