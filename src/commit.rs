@@ -34,7 +34,7 @@ pub struct CommitOutcome {
 /// Returns [`Error::EmptyMessage`] if the message is only whitespace
 /// [`Error::RefChanged`] if someone else moved the branch while we were
 /// working, the errors of [`Index`] and [`Refs`] and
-/// [Error::NothingToCommit] for a first commit with an empty index.
+/// [`Error::NothingToCommit`] for a first commit with an empty index.
 pub fn commit(
     git_dir: &Path,
     database: &Database,
