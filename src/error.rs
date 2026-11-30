@@ -106,6 +106,9 @@ pub enum Error {
         /// The path as it was given
         path: PathBuf,
     },
+
+    /// The first commit would have no files in it
+    NothingToCommit,
 }
 
 /// `wik::Result<T>` is short for `Result<T, wik::Error>`
@@ -169,6 +172,10 @@ impl fmt::Display for Error {
             Self::OutsideRepository { path } => {
                 write!(f, "'{}' is outside the repository", path.display())
             }
+            Self::NothingToCommit => write!(
+                f,
+                "nothing to commit (create/copy files and use \"wik add\" to track)"
+            ),
         }
     }
 }
