@@ -1,4 +1,4 @@
-///! End-to-end tests for wik ls-files. Listing added files is tested in add.rs
+//! End-to-end tests for wik ls-files. Listing added files is tested in add.rs
 use tempfile::TempDir;
 
 use crate::helpers::{stdout, wik};
