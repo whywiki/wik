@@ -125,6 +125,11 @@ impl Database {
 
         self.store(&Object::Commit(commit))
     }
+
+    /// The hash function this database uses for ids.
+    pub fn hasher(&self) -> &dyn HashAlgorithm {
+        self.hasher.as_ref()
+    }
 }
 
 /// Compresses `data` with zlib at the fastest level (Git default
