@@ -1,5 +1,5 @@
 //! End-to-end tests for `wik ls-files`. Most of the index is tested in the
-//! library tests and `wik add` will give more to list here.
+//! library tests `tests/cli/add.rs` checks ls-files on added files.
 
 use tempfile::TempDir;
 
