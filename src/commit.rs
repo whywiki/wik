@@ -22,9 +22,9 @@ pub struct CommitOutcome {
     pub root: bool,
 }
 
-/// Commits every file in `root` of the working folder of the repository in
-/// `git_dir`. Parent is the commit that `HEAD` is on and the branch
-/// (or a detached `HEAD`) moves to the new commit.
+/// Commits the files in the index of the repository in `git_dir`. Parent
+/// is the commit that `HEAD` is on and the branch (or a detached `HEAD`)
+/// moves to the new commit.
 ///
 /// The message is stored as it is so the caller adds the newline at the
 /// end.
@@ -33,7 +33,8 @@ pub struct CommitOutcome {
 ///
 /// Returns [`Error::EmptyMessage`] if the message is only whitespace
 /// [`Error::RefChanged`] if someone else moved the branch while we were
-/// working and the errors of [`snapshot`] and [`Refs`].
+/// working, the errors of [`Index`] and [`Refs`] and
+/// [Error::NothingToCommit] for a first commit with an empty index.
 pub fn commit(
     git_dir: &Path,
     database: &Database,
