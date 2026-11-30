@@ -1,5 +1,6 @@
 //! wik: git compatible Version Control System
 
+mod add;
 mod commit;
 mod database;
 mod error;
@@ -13,6 +14,7 @@ mod repository;
 mod tree_builder;
 mod workspace;
 
+pub use add::{add, repo_path};
 pub use commit::{CommitOutcome, commit};
 pub use database::Database;
 pub use error::{Error, Result};
