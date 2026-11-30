@@ -1,14 +1,15 @@
 //! CLI for wik. All logic lives in the lib.rs
 
 use std::env;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use wik::{
-    Commit, CommitOutcome, Database, Error, HashAlgorithm, Head, InitOutcome, Object, ObjectId,
-    Sha1Crate, Sha1Own, author_and_committer,
+    Commit, CommitOutcome, Database, Error, HashAlgorithm, Head, Index, InitOutcome, Object,
+    ObjectId, Sha1Crate, Sha1Own, author_and_committer,
 };
 
 /// wik: git compatible Version Control System
@@ -41,6 +42,7 @@ enum Command {
         #[arg(default_value = ".")]
         path: PathBuf,
     },
+
     /// Calculate the object id of files as blobs
     HashObject {
         /// Also write the objects into repository object database
@@ -51,6 +53,7 @@ enum Command {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
     },
+
     /// Create a commit object from a tree and print its id
     CommitTree {
         /// The id of the tree to commit
@@ -64,11 +67,19 @@ enum Command {
         #[arg(short = 'm')]
         message: Option<String>,
     },
+
     /// Record all files of the working folder as a new commit
     Commit {
         /// The commit message
         #[arg(short = 'm')]
         message: String,
+    },
+
+    /// Show the files in the index
+    LsFiles {
+        /// Also show mode, blob id and stage of each file
+        #[arg(short = 's', long = "stage")]
+        stage: bool,
     },
 }
 
@@ -169,6 +180,23 @@ fn run(cli: Cli) -> wik::Result<()> {
             )?;
 
             println!("{}", summary(&outcome, &message));
+        }
+        Command::LsFiles { stage } => {
+            let git_dir = wik::find_git_dir(&env::current_dir()?)?;
+
+            let index = Index::read(&git_dir.join("index"), hasher.as_ref())?;
+
+            let mut out = io::stdout().lock();
+            for entry in index.entries() {
+                // For now, the stage is always 0 because `Index::read` refuses
+                // files with any other stages yet.
+                if stage {
+                    write!(out, "{} {} 0\t", entry.mode.as_str(), entry.id)?;
+                }
+
+                out.write_all(entry.path.as_os_str().as_bytes())?;
+                out.write_all(b"\n")?;
+            }
         }
     }
     Ok(())
