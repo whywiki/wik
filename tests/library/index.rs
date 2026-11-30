@@ -58,7 +58,7 @@ fn reads_the_index_git_writes() {
 
     let index = read_index(&repo).unwrap();
 
-    // core.quotePath set to false print with ASCII characters normally (not escaped)
+    // core.quotePath set to false print with non-ASCII characters normally (not escaped)
     let git_ls_files = git(&repo, &["-c", "core.quotePath=false", "ls-files", "-s"]);
     assert_eq!(ls_files(&index), git_ls_files);
 }

@@ -22,13 +22,13 @@ use crate::{Error, HashAlgorithm, Mode, ObjectId, Result};
 const ENTRY_HEADER_SIZE: usize = 62;
 
 /// Paths this long or longer store this value as their length (4095).
-/// Path is stored inside 2-byte flags (its given the lower 12 bits).
+/// Path is stored in the lower 12 bits of 2-byte flags.
 const MAX_PATH_LENGTH: usize = 0xFFF;
 
 /// Facts about a file from the file system in the index.
 /// `status` uses them to notice changes without reading files.
 /// Stat holds 9 out of 10 numbers from the header (doesn't store mode
-/// because it's not filesytem data but Git)
+/// because it's not filesystem data but Git)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stat {
     /// When the file metadata last changed: seconds

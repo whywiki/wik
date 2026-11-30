@@ -188,7 +188,7 @@ fn run(cli: Cli) -> wik::Result<()> {
 
             let mut out = io::stdout().lock();
             for entry in index.entries() {
-                // For now, the stage is always 0 because `Index::read` refues
+                // For now, the stage is always 0 because `Index::read` refuses
                 // files with any other stages yet.
                 if stage {
                     write!(out, "{} {} 0\t", entry.mode.as_str(), entry.id)?;
