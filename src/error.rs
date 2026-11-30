@@ -94,6 +94,18 @@ pub enum Error {
         /// The feature, like "index versions 3 and 4"
         what: &'static str,
     },
+
+    /// Path given to `add` is not a file, a folder, or a file in the index
+    PathspecNotMatched {
+        /// The path from the top of the working folder
+        path: PathBuf,
+    },
+
+    /// A path given to `add` is outside the working folder
+    OutsideRepository {
+        /// The path as it was given
+        path: PathBuf,
+    },
 }
 
 /// `wik::Result<T>` is short for `Result<T, wik::Error>`
@@ -150,6 +162,12 @@ impl fmt::Display for Error {
             Self::CorruptIndex { what } => write!(f, "index file corrupt: {what}"),
             Self::UnsupportedIndex { what } => {
                 write!(f, "the index uses {what}, which wik does not support")
+            }
+            Self::PathspecNotMatched { path } => {
+                write!(f, "pathspec '{}' did not match any files", path.display())
+            }
+            Self::OutsideRepository { path } => {
+                write!(f, "'{}' is outside the repository", path.display())
             }
         }
     }

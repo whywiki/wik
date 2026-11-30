@@ -1,6 +1,4 @@
-//! End-to-end tests for `wik ls-files`. Most of the index is tested in the
-//! library tests and `wik add` will give more to list here.
-
+//! End-to-end tests for wik ls-files. Listing added files is tested in add.rs
 use tempfile::TempDir;
 
 use crate::helpers::{stdout, wik};

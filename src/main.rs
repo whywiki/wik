@@ -81,6 +81,13 @@ enum Command {
         #[arg(short = 's', long = "stage")]
         stage: bool,
     },
+
+    /// Add files to the index
+    Add {
+        /// The files or folder to add
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -197,6 +204,23 @@ fn run(cli: Cli) -> wik::Result<()> {
                 out.write_all(entry.path.as_os_str().as_bytes())?;
                 out.write_all(b"\n")?;
             }
+        }
+        Command::Add { paths } => {
+            let cwd = env::current_dir()?;
+            let git_dir = wik::find_git_dir(&cwd)?;
+
+            // in practice else never runs
+            let Some(root) = git_dir.parent() else {
+                return Err(Error::NotARepository);
+            };
+
+            let mut repo_paths = Vec::new();
+            for path in &paths {
+                repo_paths.push(wik::repo_path(root, &cwd, path)?);
+            }
+
+            let database = Database::new(&git_dir, hasher);
+            wik::add(root, &git_dir, &database, &repo_paths)?;
         }
     }
     Ok(())

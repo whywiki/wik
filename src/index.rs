@@ -15,7 +15,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use crate::{Error, HashAlgorithm, Mode, ObjectId, Result};
+use crate::{Error, HashAlgorithm, Lockfile, Mode, ObjectId, Result};
 
 /// Entry header before each file, path comes after it : ten 4-byte numbers,
 /// 20-byte id and the 2-byte flags.
@@ -114,6 +114,50 @@ impl Index {
     /// The entries, sorted like in the file.
     pub fn entries(&self) -> impl Iterator<Item = &IndexEntry> {
         self.entries.values()
+    }
+
+    /// Adds `entry` or replaces the entry with the same path.
+    pub fn add(&mut self, entry: IndexEntry) {
+        // 1. remove everything at or inside the new path
+        for path in self.paths_under(&entry.path) {
+            self.remove(&path);
+        }
+
+        // 2. remove the folders above it, if they were files
+        for parent in entry.path.ancestors().skip(1) {
+            self.remove(parent);
+        }
+
+        // 3. put the new entry in
+        self.entries.insert(path_key(&entry.path), entry);
+    }
+
+    /// Removes the entry for `path` if there is one.
+    pub fn remove(&mut self, path: &Path) {
+        self.entries.remove(&path_key(path));
+    }
+
+    /// The paths in the index at `path`: file itself if `path` is a
+    /// file or every file inside it if `path` is a folder. An empty
+    /// `path` gives every file in the index.
+    pub fn paths_under(&self, path: &Path) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        for entry in self.entries.values() {
+            if entry.path.starts_with(path) {
+                paths.push(entry.path.clone());
+            }
+        }
+        paths
+    }
+
+    /// Writes the index into `lock` and replaces the index file with it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Fs`] if the file cannot be written.
+    pub fn write(&self, mut lock: Lockfile, hasher: &dyn HashAlgorithm) -> Result<()> {
+        lock.write(&self.to_bytes(hasher))?;
+        lock.commit()
     }
 
     /// Reads an index from the bytes of the file.
@@ -394,6 +438,10 @@ mod tests {
         index
     }
 
+    fn paths(index: &Index) -> Vec<PathBuf> {
+        index.entries().map(|entry| entry.path.clone()).collect()
+    }
+
     #[test]
     fn written_index_reads_back_the_same() {
         // Path lengths 1 to 9 cover every amount of padding
@@ -427,6 +475,27 @@ mod tests {
 
         let read = Index::parse(&bytes, &Sha1Crate).unwrap();
         assert_eq!(read.entries().next().unwrap().path, PathBuf::from(long));
+    }
+
+    #[test]
+    fn a_file_replaces_a_folder() {
+        let mut index = index(&["b/inside.txt", "b/deeper/more.txt", "c"]);
+
+        index.add(entry("b"));
+
+        assert_eq!(paths(&index), ["b", "c"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn a_folder_replaces_a_file() {
+        let mut index = index(&["a", "c"]);
+
+        index.add(entry("a/deeper/inside.txt"));
+
+        assert_eq!(
+            paths(&index),
+            ["a/deeper/inside.txt", "c"].map(PathBuf::from)
+        );
     }
 
     #[test]

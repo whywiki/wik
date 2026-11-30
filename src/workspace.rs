@@ -1,6 +1,7 @@
 //! The working folder: the files a snapshot is made from.
 
 use std::fs;
+use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -19,19 +20,29 @@ use crate::{Database, Error, Mode, Object, ObjectId, Result};
 pub fn snapshot(root: &Path, database: &Database) -> Result<ObjectId> {
     let mut files = Vec::new();
     for (path, mode) in list_files(root)? {
-        let full_path = root.join(&path);
-
-        // link is stored as its target path so it is never followed
-        let blob = if mode == Mode::Symlink {
-            Object::blob_from_link(&full_path)?
-        } else {
-            Object::blob_from_file(&full_path)?
-        };
-
-        let id = database.store(&blob)?;
+        let id = store_file(root, &path, mode, database)?;
         files.push((path, mode, id));
     }
     store_tree(files, database)
+}
+
+/// Stores the file at `path` (relative to `root`) as a blob and returns
+/// its id.
+pub(crate) fn store_file(
+    root: &Path,
+    path: &Path,
+    mode: Mode,
+    database: &Database,
+) -> Result<ObjectId> {
+    let full_path = root.join(path);
+
+    // A link is stored as its target path so it is never followed
+    let blob = if mode == Mode::Symlink {
+        Object::blob_from_link(&full_path)?
+    } else {
+        Object::blob_from_file(&full_path)?
+    };
+    database.store(&blob)
 }
 
 /// Lists all files under `root` (also files in subfolders with their modes).
@@ -41,6 +52,38 @@ fn list_files(root: &Path) -> Result<Vec<(PathBuf, Mode)>> {
     let mut files = Vec::new();
     list_folder(root, Path::new(""), &mut files)?;
     Ok(files)
+}
+
+/// Lists the files at `path` (relative to `root`): file itself or
+/// every file in the folder and its subfolders. `.git` is left out.
+///
+/// Returns `None` if there is nothing at `path`.
+pub(crate) fn list_path(root: &Path, path: &Path) -> Result<Option<Vec<(PathBuf, Mode)>>> {
+    let full_path = root.join(path);
+    let metadata = match fs::symlink_metadata(&full_path) {
+        Ok(metadata) => metadata,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => {
+            return Err(Error::Fs {
+                action: "read",
+                path: full_path,
+                source,
+            });
+        }
+    };
+
+    let mut files = Vec::new();
+    match file_mode(&metadata) {
+        Ok(Mode::Directory) => list_folder(root, path, &mut files)?,
+        Ok(mode) => files.push((path.to_path_buf(), mode)),
+        Err(what) => {
+            return Err(Error::Unsupported {
+                path: full_path,
+                what,
+            });
+        }
+    }
+    Ok(Some(files))
 }
 
 /// Adds the files in the folder `root/folder` to `files`.
