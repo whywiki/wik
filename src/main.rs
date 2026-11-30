@@ -68,7 +68,7 @@ enum Command {
         message: Option<String>,
     },
 
-    /// Record all files of the working folder as a new commit
+    /// Record the files in the index as a new commit
     Commit {
         /// The commit message
         #[arg(short = 'm')]

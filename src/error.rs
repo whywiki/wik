@@ -71,7 +71,7 @@ pub enum Error {
         name: String,
     },
 
-    /// Repository keeps its refs in Git newer (3.0) reftable format
+    /// Repository keeps its refs in Git newer reftable format (default in Git 3.0)
     ReftableNotSupported,
 
     /// Something else moved ref while we were changing it
