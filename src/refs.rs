@@ -1,5 +1,5 @@
 //! Refs: names that point to commits like the branch
-//! `refs/heads/main and `HEAD` which says which branch we are on.
+//! `refs/heads/main` and `HEAD` which says which branch we are on.
 //!
 //! wik keeps them the same way Git does:
 //! - ref is a small file like `.git/refs/heads/main` that holds commit id
