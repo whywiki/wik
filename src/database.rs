@@ -207,6 +207,32 @@ impl Database {
             Err(what) => Err(bad(id, what)),
         }
     }
+
+    /// Reads the commit `id`.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Database::load`] and [`Error::BadObject`] if the
+    /// object is not a commit.
+    pub fn load_commit(&self, id: ObjectId) -> Result<Commit> {
+        match self.load(id)? {
+            Object::Commit(commit) => Ok(commit),
+            _ => Err(bad(id, "it is not a commit")),
+        }
+    }
+
+    /// Reads the tree `id`.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Database::load`] and [`Error::BadObject`] if the
+    /// object is not a tree.
+    pub fn load_tree(&self, id: ObjectId) -> Result<Tree> {
+        match self.load(id)? {
+            Object::Tree(tree) => Ok(tree),
+            _ => Err(bad(id, "it is not a tree")),
+        }
+    }
 }
 
 /// Compresses `data` with zlib at the fastest level (Git default
