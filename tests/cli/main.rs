@@ -2,6 +2,7 @@
 //! and which exit code it returns.
 
 mod add;
+mod cat_file;
 mod commit;
 mod commit_tree;
 mod hash_impl;
