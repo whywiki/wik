@@ -6,9 +6,9 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use wik::{
-    Commit, CommitOutcome, Database, Error, HashAlgorithm, Head, Index, InitOutcome, Object,
+    Commit, CommitOutcome, Database, Error, HashAlgorithm, Head, Index, InitOutcome, Mode, Object,
     ObjectId, Sha1Crate, Sha1Own, author_and_committer,
 };
 
@@ -75,6 +75,15 @@ enum Command {
         message: String,
     },
 
+    /// Show the type, size or content of an object
+    CatFile {
+        #[command(flatten)]
+        show: CatFileShow,
+
+        /// The id of the object
+        object: ObjectId,
+    },
+
     /// Show the files in the index
     LsFiles {
         /// Also show mode, blob id and stage of each file
@@ -88,6 +97,23 @@ enum Command {
         #[arg(required = true)]
         paths: Vec<PathBuf>,
     },
+}
+
+/// What `cat-file` shows. Only one must be given.
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+struct CatFileShow {
+    /// Show the type
+    #[arg(short = 't')]
+    kind: bool,
+
+    /// Show the size of the content in bytes
+    #[arg(short = 's')]
+    size: bool,
+
+    /// Show the content in a readable form
+    #[arg(short = 'p')]
+    pretty: bool,
 }
 
 fn main() -> ExitCode {
@@ -181,6 +207,39 @@ fn run(cli: Cli) -> wik::Result<()> {
             )?;
 
             println!("{}", summary(&outcome, &message));
+        }
+        Command::CatFile { show, object } => {
+            let git_dir = wik::find_git_dir(&env::current_dir()?)?;
+
+            let database = Database::new(&git_dir, hasher);
+
+            let (kind, content) = database.read_raw(object)?;
+
+            let mut out = io::stdout().lock();
+            // 1. -t flag - type
+            if show.kind {
+                writeln!(out, "{kind}")?;
+            // 2. -s flag - size
+            } else if show.size {
+                writeln!(out, "{}", content.len())?;
+            // 3. -p flag - show content
+            } else if let Object::Tree(tree) = database.load(object)? {
+                // A tree is shown one entry per line
+                for entry in tree.entries() {
+                    let kind = if entry.mode == Mode::Directory {
+                        "tree"
+                    } else {
+                        "blob"
+                    };
+                    // Git shows the folder mode `40000` as `040000`
+                    write!(out, "{:0>6} {kind} {}\t", entry.mode.as_str(), entry.id)?;
+                    out.write_all(entry.name.as_bytes())?;
+                    out.write_all(b"\n")?;
+                }
+            } else {
+                // Blobs and commits are shown as they are stored
+                out.write_all(&content)?;
+            }
         }
         Command::LsFiles { stage } => {
             let git_dir = wik::find_git_dir(&env::current_dir()?)?;
