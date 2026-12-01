@@ -117,6 +117,9 @@ pub enum Error {
         /// What is wrong
         what: &'static str,
     },
+
+    /// The commit would have the same files as its parent
+    NoChanges,
 }
 
 /// `wik::Result<T>` is short for `Result<T, wik::Error>`
@@ -185,6 +188,7 @@ impl fmt::Display for Error {
                 "nothing to commit (create/copy files and use \"wik add\" to track)"
             ),
             Self::BadObject { id, what } => write!(f, "cannot read object {id}: {what}"),
+            Self::NoChanges => write!(f, "no changes added to commit"),
         }
     }
 }
