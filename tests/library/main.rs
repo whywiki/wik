@@ -10,5 +10,6 @@ mod hash_object;
 mod helpers;
 mod index;
 mod init;
+mod load;
 mod refs;
 mod snapshot;
