@@ -3,13 +3,13 @@
 use std::env;
 use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use wik::{
-    Commit, CommitOutcome, Database, Error, HashAlgorithm, Head, Index, InitOutcome, Mode, Object,
-    ObjectId, Sha1Crate, Sha1Own, author_and_committer,
+    Change, Commit, CommitOutcome, Database, Error, HashAlgorithm, Head, Index, InitOutcome, Mode,
+    Object, ObjectId, Sha1Crate, Sha1Own, Status, author_and_committer,
 };
 
 /// wik: git compatible Version Control System
@@ -82,6 +82,13 @@ enum Command {
 
         /// The id of the object
         object: ObjectId,
+    },
+
+    /// Show what changed since the last commit
+    Status {
+        /// One line per file in the format of `git status --porcelain`
+        #[arg(long)]
+        porcelain: bool,
     },
 
     /// Show the files in the index
@@ -275,6 +282,24 @@ fn run(cli: Cli) -> wik::Result<()> {
             let database = Database::new(&git_dir, hasher);
             wik::add(root, &git_dir, &database, &repo_paths)?;
         }
+        Command::Status { porcelain } => {
+            let git_dir = wik::find_git_dir(&env::current_dir()?)?;
+
+            // in practice else never runs
+            let Some(root) = git_dir.parent() else {
+                return Err(Error::NotARepository);
+            };
+
+            let database = Database::new(&git_dir, hasher);
+            let status = wik::status(root, &git_dir, &database)?;
+
+            let mut out = io::stdout().lock();
+            if porcelain {
+                out.write_all(&status.porcelain())?;
+            } else {
+                print_status(&mut out, &status)?;
+            }
+        }
     }
     Ok(())
 }
@@ -302,4 +327,71 @@ fn summary(outcome: &CommitOutcome, message: &str) -> String {
     }
 
     format!("[{place}{root} {short_id}] {}", subject.join(" "))
+}
+
+/// Prints `status` in a readable form like `git status` without hints.
+fn print_status(out: &mut impl Write, status: &Status) -> io::Result<()> {
+    match (&status.head, status.head_commit) {
+        (Head::Branch(name), _) => {
+            let branch = name.strip_prefix("refs/heads/").unwrap_or(name);
+            writeln!(out, "On branch {branch}")?;
+        }
+        (Head::Detached, Some(id)) => writeln!(out, "HEAD detached at {}", &id.to_string()[..7])?,
+        (Head::Detached, None) => writeln!(out, "HEAD detached")?,
+    }
+    if status.head_commit.is_none() {
+        writeln!(out, "\nNo commits yet")?;
+    }
+
+    let mut staged = Vec::new();
+    let mut unstaged = Vec::new();
+    for file in &status.files {
+        if let Some(change) = file.staged {
+            staged.push((change, &file.path));
+        }
+        if let Some(change) = file.unstaged {
+            unstaged.push((change, &file.path));
+        }
+    }
+
+    if !staged.is_empty() {
+        writeln!(out, "\nChanges to be committed:")?;
+        for (change, path) in staged {
+            print_change(out, change, path)?;
+        }
+    }
+
+    if !unstaged.is_empty() {
+        writeln!(out, "\nChanges not staged for commit:")?;
+        for (change, path) in unstaged {
+            print_change(out, change, path)?;
+        }
+    }
+
+    if !status.untracked.is_empty() {
+        writeln!(out, "\nUntracked files:")?;
+        for path in &status.untracked {
+            out.write_all(b"\t")?;
+            out.write_all(path)?;
+            out.write_all(b"\n")?;
+        }
+    }
+
+    if status.is_clean() {
+        writeln!(out, "\nnothing to commit, working tree clean")?;
+    }
+
+    Ok(())
+}
+
+/// One line of the long `status` like `\tmodified:   a.txt\n`.
+fn print_change(out: &mut impl Write, change: Change, path: &Path) -> io::Result<()> {
+    let label = match change {
+        Change::Added => "new file:   ",
+        Change::Modified => "modified:   ",
+        Change::Deleted => "deleted:    ",
+    };
+    write!(out, "\t{label}")?;
+    out.write_all(path.as_os_str().as_bytes())?;
+    out.write_all(b"\n")
 }
