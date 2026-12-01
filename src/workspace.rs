@@ -34,21 +34,25 @@ pub(crate) fn store_file(
     mode: Mode,
     database: &Database,
 ) -> Result<ObjectId> {
+    database.store(&read_blob(root, path, mode)?)
+}
+
+/// Reads the file at `path` (relative to `root`) as a blob.
+pub(crate) fn read_blob(root: &Path, path: &Path, mode: Mode) -> Result<Object> {
     let full_path = root.join(path);
 
     // A link is stored as its target path so it is never followed
-    let blob = if mode == Mode::Symlink {
-        Object::blob_from_link(&full_path)?
+    if mode == Mode::Symlink {
+        Object::blob_from_link(&full_path)
     } else {
-        Object::blob_from_file(&full_path)?
-    };
-    database.store(&blob)
+        Object::blob_from_file(&full_path)
+    }
 }
 
 /// Lists all files under `root` (also files in subfolders with their modes).
 ///
 /// Paths are relative to `root`. `.git` is left out. The list is not sorted.
-fn list_files(root: &Path) -> Result<Vec<(PathBuf, Mode)>> {
+pub(crate) fn list_files(root: &Path) -> Result<Vec<(PathBuf, Mode)>> {
     let mut files = Vec::new();
     list_folder(root, Path::new(""), &mut files)?;
     Ok(files)
@@ -132,7 +136,7 @@ fn list_folder(root: &Path, folder: &Path, files: &mut Vec<(PathBuf, Mode)>) -> 
 /// Returns the tree mode for a file with this `metadata`.
 ///
 /// If wik cannot store this kind of file yet it return its name instead
-fn file_mode(metadata: &fs::Metadata) -> Result<Mode, &'static str> {
+pub(crate) fn file_mode(metadata: &fs::Metadata) -> Result<Mode, &'static str> {
     let file_type = metadata.file_type();
 
     if file_type.is_dir() {
