@@ -166,3 +166,19 @@ fn nothing_added_is_fatal() {
         "fatal: nothing to commit (create/copy files and use \"wik add\" to track)\n"
     );
 }
+
+#[test]
+fn nothing_changed_is_fatal() {
+    let tmp = TempDir::new().unwrap();
+    let repo = repository(&tmp, "repo");
+    add_and_commit(&repo, "first commit");
+    let first = fs::read_to_string(repo.join(".git/refs/heads/main")).unwrap();
+
+    // Nothing changed since the first commit
+    let output = add_and_commit(&repo, "second commit");
+
+    assert_eq!(output.status.code(), Some(128));
+    assert_eq!(stderr(&output), "fatal: no changes added to commit\n");
+    let main = fs::read_to_string(repo.join(".git/refs/heads/main")).unwrap();
+    assert_eq!(main, first);
+}

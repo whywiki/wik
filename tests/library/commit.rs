@@ -195,3 +195,20 @@ fn empty_index_is_refused() {
 
     assert!(matches!(result, Err(Error::NothingToCommit)));
 }
+
+#[test]
+fn unchanged_commit_is_refused() {
+    let tmp = TempDir::new().unwrap();
+    let repo = tmp.path().join("repo");
+    wik::init(&repo).unwrap();
+    fs::write(repo.join("a.txt"), "one\n").unwrap();
+    let first = wik_commit(&repo, "first\n").unwrap();
+
+    // Change that is not added does not count
+    fs::write(repo.join("a.txt"), "two\n").unwrap();
+    let result = wik_commit_index(&repo, "second\n");
+
+    assert!(matches!(result, Err(Error::NoChanges)));
+    let refs = Refs::new(&repo.join(".git")).unwrap();
+    assert_eq!(refs.read_ref(MAIN).unwrap(), Some(first.id));
+}
