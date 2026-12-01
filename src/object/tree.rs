@@ -1,7 +1,7 @@
 //! Tree objects: the list of entries (files, folders) of one
 //! directory.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 
 use crate::ObjectId;
@@ -74,6 +74,56 @@ impl Tree {
     pub fn new(mut entries: Vec<Entry>) -> Self {
         entries.sort_by_cached_key(Entry::sort_key);
         Self { entries }
+    }
+
+    /// Entries sorted by name.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Reads a tree from its content (without object header).
+    pub(crate) fn parse(mut data: &[u8]) -> Result<Self, &'static str> {
+        let mut entries = Vec::new();
+
+        // Each entry is `<mode> <name>\0<id>` see `to_bytes`
+        while !data.is_empty() {
+            let Some(space) = data.iter().position(|&byte| byte == b' ') else {
+                return Err("an entry has no mode");
+            };
+
+            // 1. mode
+            let mode = match &data[..space] {
+                b"100644" => Mode::File,
+                b"100755" => Mode::Executable,
+                b"40000" => Mode::Directory,
+                b"120000" => Mode::Symlink,
+                b"160000" => return Err("it has a submodule, which wik does not support"),
+                _ => return Err("entry has an unknown mode"),
+            };
+            data = &data[space + 1..];
+
+            // 2. name
+            let Some(end) = data.iter().position(|&byte| byte == 0) else {
+                return Err("entry name has no end");
+            };
+            let name = OsStr::from_bytes(&data[..end]).to_os_string();
+            data = &data[end + 1..];
+
+            // 3. id
+            let Some((id, rest)) = data.split_first_chunk::<20>() else {
+                return Err("an entry id is cut off");
+            };
+
+            entries.push(Entry {
+                name,
+                mode,
+                id: ObjectId::Sha1(*id),
+            });
+
+            data = rest;
+        }
+
+        Ok(Self::new(entries))
     }
 
     /// Tree content in Git format (without the object header).
@@ -185,5 +235,33 @@ mod tests {
             Object::Tree(tree).id(&Sha1Crate).to_string(),
             "03483a8e0b1a417465f4d4d4679e5757591f5a51"
         );
+    }
+
+    #[test]
+    fn parse_reads_back_to_bytes() {
+        let inner = Tree::new(vec![file("main.rs", b"fn main() {}\n")]);
+        let tree = Tree::new(vec![
+            file("README.md", b"read me\n"),
+            folder("src", inner),
+            Entry {
+                name: "run.sh".into(),
+                mode: Mode::Executable,
+                id: ObjectId::Sha1([1; 20]),
+            },
+            Entry {
+                name: "link".into(),
+                mode: Mode::Symlink,
+                id: ObjectId::Sha1([2; 20]),
+            },
+        ]);
+
+        assert_eq!(Tree::parse(&tree.to_bytes()), Ok(tree));
+    }
+
+    #[test]
+    fn parse_refuses_broken_trees() {
+        assert!(Tree::parse(b"100644 no-end").is_err());
+        assert!(Tree::parse(b"100644 short\0abc").is_err());
+        assert!(Tree::parse(b"999999 a\0aaaaaaaaaaaaaaaaaaaa").is_err());
     }
 }

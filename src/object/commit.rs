@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use crate::ObjectId;
+use crate::{ObjectId, parse_date};
 
 /// Who made a change, and when
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,23 @@ pub struct Signature {
     pub time: i64,
     /// The time zone as minutes away from UTC: `60` is `+0100`
     pub offset_minutes: i32,
+}
+
+impl Signature {
+    /// Reads signature written like `Wiki <wiki@example.com> 1700000000 +0100`.
+    fn parse(text: &str) -> Option<Self> {
+        let (name, rest) = text.split_once(" <")?;
+        let (email, date) = rest.split_once("> ")?;
+        let Ok((time, offset_minutes)) = parse_date(date) else {
+            return None;
+        };
+        Some(Self {
+            name: name.to_string(),
+            email: email.to_string(),
+            time,
+            offset_minutes,
+        })
+    }
 }
 
 impl fmt::Display for Signature {
@@ -77,6 +94,58 @@ impl Commit {
         text.push('\n');
         text.push_str(&self.message);
         text.into_bytes()
+    }
+
+    /// Reads commit from its content (without the object header)
+    ///
+    /// Header lines wik does not use like `gpgsig` (a signature) or
+    /// `encoding` are skipped.
+    pub(crate) fn parse(data: &[u8]) -> Result<Self, &'static str> {
+        let Ok(text) = str::from_utf8(data) else {
+            return Err("it is not UTF-8");
+        };
+
+        let Some((headers, message)) = text.split_once("\n\n") else {
+            return Err("it has no message");
+        };
+
+        let mut tree = None;
+        let mut parents = Vec::new();
+        let mut author = None;
+        let mut committer = None;
+        for line in headers.lines() {
+            let Some((key, value)) = line.split_once(' ') else {
+                return Err("a header line has no value");
+            };
+
+            match key {
+                "tree" => tree = Some(parse_id(value)?),
+                "parent" => parents.push(parse_id(value)?),
+                "author" => author = Signature::parse(value),
+                "committer" => committer = Signature::parse(value),
+                _ => {}
+            }
+        }
+
+        let (Some(tree), Some(author), Some(committer)) = (tree, author, committer) else {
+            return Err("its tree, author or committer is missing or broken");
+        };
+
+        Ok(Self {
+            tree,
+            parents,
+            author,
+            committer,
+            message: message.to_string(),
+        })
+    }
+}
+
+/// Reads id from header line
+fn parse_id(text: &str) -> Result<ObjectId, &'static str> {
+    match text.parse() {
+        Ok(id) => Ok(id),
+        Err(_) => Err("an id is broken"),
     }
 }
 
@@ -172,5 +241,42 @@ mod tests {
         let id = Object::Commit(second).id(&Sha1Crate);
 
         assert_eq!(id.to_string(), "f2655e8975fd341852f7554a2249023d2ccfc783");
+    }
+
+    #[test]
+    fn parse_reads_back_to_bytes() {
+        let commit = Commit {
+            parents: vec![empty_tree(), empty_tree()],
+            committer: Signature {
+                name: "Bongo".to_string(),
+                email: "bongo@example.com".to_string(),
+                time: 1_700_003_600,
+                offset_minutes: -330,
+            },
+            message: "two lines\n\nand a body\n".to_string(),
+            ..first_commit()
+        };
+
+        assert_eq!(Commit::parse(&commit.to_bytes()), Ok(commit));
+    }
+
+    #[test]
+    fn parse_skips_headers_it_does_not_use() {
+        // A signed commit, like the ones GitHub makes.
+        let mut text = String::from_utf8(first_commit().to_bytes()).unwrap();
+        text = text.replace(
+            "\n\n",
+            "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\n",
+        );
+
+        assert_eq!(Commit::parse(text.as_bytes()), Ok(first_commit()));
+    }
+
+    #[test]
+    fn parse_refuses_broken_commits() {
+        assert!(Commit::parse(b"tree 1234\n\nmessage").is_err());
+        assert!(Commit::parse(b"no empty line").is_err());
+        let no_author = format!("tree {}\n\nmessage", empty_tree());
+        assert!(Commit::parse(no_author.as_bytes()).is_err());
     }
 }

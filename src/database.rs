@@ -1,15 +1,16 @@
 //! The object database. Objects are stored inside `.git/objects`
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use flate2::Compression;
+use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 
 use crate::error::IoResultExt;
-use crate::{Commit, Error, HashAlgorithm, Object, ObjectId, Result};
+use crate::{Commit, Error, HashAlgorithm, Object, ObjectId, Result, Tree};
 
 /// Object database of one repository (`.git/objects`).
 ///
@@ -130,6 +131,82 @@ impl Database {
     pub fn hasher(&self) -> &dyn HashAlgorithm {
         self.hasher.as_ref()
     }
+
+    /// Reads the object `id` as it is stored: its type (`blob`, `tree` or
+    /// `commit`) and its content
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::MissingObject`] if there is no such object
+    /// [`Error::BadObject`] if it is broken or a tag and [`Error::Fs`] if
+    /// the file cannot be read.
+    pub fn read_raw(&self, id: ObjectId) -> Result<(&'static str, Vec<u8>)> {
+        let (_, path) = self.object_location(id);
+        let compressed = match fs::read(&path) {
+            Ok(compressed) => compressed,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                return Err(Error::MissingObject { id });
+            }
+            Err(source) => {
+                return Err(Error::Fs {
+                    action: "read",
+                    path,
+                    source,
+                });
+            }
+        };
+
+        let mut data = Vec::new();
+        if ZlibDecoder::new(&compressed[..])
+            .read_to_end(&mut data)
+            .is_err()
+        {
+            return Err(bad(id, "it is not zlib data"));
+        }
+
+        // `<type> <size>\0<content>`
+        let Some(zero) = data.iter().position(|&byte| byte == 0) else {
+            return Err(bad(id, "it has no header"));
+        };
+        let content = data[zero + 1..].to_vec();
+        let Ok(header) = str::from_utf8(&data[..zero]) else {
+            return Err(bad(id, "its header is broken"));
+        };
+        let Some((kind, size)) = header.split_once(' ') else {
+            return Err(bad(id, "its header is broken"));
+        };
+        let kind = match kind {
+            "blob" => "blob",
+            "tree" => "tree",
+            "commit" => "commit",
+            "tag" => return Err(bad(id, "it is a tag, which wik does not read")),
+            _ => return Err(bad(id, "its type is unknown")),
+        };
+        if size.parse() != Ok(content.len()) {
+            return Err(bad(id, "its size is wrong"));
+        }
+
+        Ok((kind, content))
+    }
+
+    /// Reads the object `id` and parses it.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Database::read_raw`] and [`Error::BadObject`] if a
+    /// tree or commit cannot be parsed.
+    pub fn load(&self, id: ObjectId) -> Result<Object> {
+        let (kind, content) = self.read_raw(id)?;
+        let parsed = match kind {
+            "blob" => return Ok(Object::Blob(content)),
+            "tree" => Tree::parse(&content).map(Object::Tree),
+            _ => Commit::parse(&content).map(Object::Commit),
+        };
+        match parsed {
+            Ok(object) => Ok(object),
+            Err(what) => Err(bad(id, what)),
+        }
+    }
 }
 
 /// Compresses `data` with zlib at the fastest level (Git default
@@ -138,4 +215,8 @@ fn compress(data: &[u8]) -> Result<Vec<u8>> {
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
     encoder.write_all(data)?;
     Ok(encoder.finish()?)
+}
+
+fn bad(id: ObjectId, what: &'static str) -> Error {
+    Error::BadObject { id, what }
 }
