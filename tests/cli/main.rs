@@ -10,3 +10,4 @@ mod hash_object;
 mod helpers;
 mod init;
 mod ls_files;
+mod status;
