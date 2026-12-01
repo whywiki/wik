@@ -109,6 +109,14 @@ pub enum Error {
 
     /// The first commit would have no files in it
     NothingToCommit,
+
+    /// Object cannot be read: broken or a kind wik does not read
+    BadObject {
+        /// The id of the object
+        id: ObjectId,
+        /// What is wrong
+        what: &'static str,
+    },
 }
 
 /// `wik::Result<T>` is short for `Result<T, wik::Error>`
@@ -176,6 +184,7 @@ impl fmt::Display for Error {
                 f,
                 "nothing to commit (create/copy files and use \"wik add\" to track)"
             ),
+            Self::BadObject { id, what } => write!(f, "cannot read object {id}: {what}"),
         }
     }
 }
