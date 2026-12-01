@@ -68,6 +68,13 @@ pub fn commit(
     // Store the tree for new files
     let tree = store_tree(files, database)?;
 
+    // Commit that changes nothing is refused
+    if let Some(parent) = parent
+        && database.load_commit(parent)?.tree == tree
+    {
+        return Err(Error::NoChanges);
+    }
+
     let parents = match parent {
         Some(id) => vec![id],
         None => Vec::new(),
