@@ -3,6 +3,7 @@
 mod add;
 mod commit;
 mod database;
+mod diff;
 mod error;
 mod hash;
 mod identity;
@@ -18,6 +19,7 @@ mod workspace;
 pub use add::{add, repo_path};
 pub use commit::{CommitOutcome, commit};
 pub use database::Database;
+pub use diff::{DiffAlgorithm, Edit, Lcs, lines};
 pub use error::{Error, Result};
 pub use hash::{HashAlgorithm, Sha1Crate, Sha1Own};
 pub use identity::{Time, author_and_committer, now, parse_date};
