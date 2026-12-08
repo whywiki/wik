@@ -462,6 +462,7 @@ name = "wik"
 version = "0.4.0"
 dependencies = [
  "clap",
+ "fastrand",
  "flate2",
  "jiff",
  "sha1",
