@@ -5,8 +5,10 @@
 //! possible.
 
 mod lcs;
+mod myers;
 
 pub use lcs::Lcs;
+pub use myers::Myers;
 
 /// One step of a diff. `a` and `b` are line positions counted from 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
