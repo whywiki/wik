@@ -105,11 +105,7 @@ pub fn status(root: &Path, git_dir: &Path, database: &Database) -> Result<Status
     let index = Index::read(&index_path, database.hasher())?;
 
     // Files of the `HEAD` commit: path -> (mode, id)
-    let mut head_files = HashMap::new();
-    if let Some(id) = head_commit {
-        let commit = database.load_commit(id)?;
-        add_tree_files(database, commit.tree, Path::new(""), &mut head_files)?;
-    }
+    let head_files = commit_files(database, head_commit)?;
 
     // Changes by path. The key is the path bytes they are sorted
     let mut changes = BTreeMap::new();
@@ -142,10 +138,7 @@ pub fn status(root: &Path, git_dir: &Path, database: &Database) -> Result<Status
     // 2. The index against the working folder.
 
     // when the index file was last written (needed for racy git)
-    let index_mtime = match fs::metadata(&index_path) {
-        Ok(metadata) => Some(mtime(&metadata)),
-        Err(_) => None,
-    };
+    let index_mtime = index_mtime(&index_path);
 
     for entry in index.entries() {
         // index differs from folder: modified or deleted (not staged)
@@ -187,6 +180,20 @@ fn record(
     }
 }
 
+/// The files of the commit `commit`: path -> (mode, id). Empty for
+/// `None` before the first commit.
+pub(crate) fn commit_files(
+    database: &Database,
+    commit: Option<ObjectId>,
+) -> Result<HashMap<PathBuf, (Mode, ObjectId)>> {
+    let mut files = HashMap::new();
+    if let Some(id) = commit {
+        let commit = database.load_commit(id)?;
+        add_tree_files(database, commit.tree, Path::new(""), &mut files)?;
+    }
+    Ok(files)
+}
+
 /// Adds every file of the tree `id` to `files` with its path under
 /// `prefix`. Subfolders are read too.
 fn add_tree_files(
@@ -207,7 +214,7 @@ fn add_tree_files(
 }
 
 /// How the file of `entry` in the working folder differs from the index.
-fn compare_with_folder(
+pub(crate) fn compare_with_folder(
     root: &Path,
     entry: &IndexEntry,
     index_mtime: Option<(u32, u32)>,
@@ -274,6 +281,15 @@ fn is_racy(stat: Stat, index_mtime: Option<(u32, u32)>) -> bool {
     match index_mtime {
         Some(index_mtime) => (stat.mtime_seconds, stat.mtime_nanoseconds) >= index_mtime,
         None => true,
+    }
+}
+
+/// When the index file at `index_path` was last written. `None` if there
+/// is no index yet.
+pub(crate) fn index_mtime(index_path: &Path) -> Option<(u32, u32)> {
+    match fs::metadata(index_path) {
+        Ok(metadata) => Some(mtime(&metadata)),
+        Err(_) => None,
     }
 }
 
