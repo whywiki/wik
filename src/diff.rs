@@ -6,9 +6,11 @@
 
 mod lcs;
 mod myers;
+mod unified;
 
 pub use lcs::Lcs;
 pub use myers::Myers;
+pub use unified::unified;
 
 /// One step of a diff. `a` and `b` are line positions counted from 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
