@@ -208,6 +208,19 @@ impl Database {
         }
     }
 
+    /// Reads the blob `id`: the content of a file.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Database::read_raw`] and [`Error::BadObject`] if the
+    /// object is not a blob.
+    pub fn load_blob(&self, id: ObjectId) -> Result<Vec<u8>> {
+        match self.read_raw(id)? {
+            ("blob", content) => Ok(content),
+            _ => Err(bad(id, "it is not a blob")),
+        }
+    }
+
     /// Reads the commit `id`.
     ///
     /// # Errors
