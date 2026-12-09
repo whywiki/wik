@@ -3,9 +3,11 @@
 //!
 //! - [`diff_unstaged`]: index against the working folder (`git diff`)
 //! - [`diff_staged`]: `HEAD` against the index (`git diff --cached`)
+//! - [`diff_no_index`]: two files anywhere (`git diff --no-index`)
 //! - [`patch`]: text for a list of changed files
 
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -14,7 +16,7 @@ use crate::diff::{DiffAlgorithm, lines, unified};
 use crate::error::IoResultExt;
 use crate::status::{Change, commit_files, compare_with_folder, index_mtime};
 use crate::workspace::{file_mode, read_blob};
-use crate::{Database, Error, Index, Mode, Object, ObjectId, Refs, Result};
+use crate::{Database, Error, HashAlgorithm, Index, Mode, Object, ObjectId, Refs, Result};
 
 /// Git looks for a zero byte in this many bytes at the start of a file to
 /// decide if it is binary.
@@ -40,8 +42,12 @@ pub struct FileVersion {
 /// File that changed between two versions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileChange {
-    /// Path from the top of the working folder
-    pub path: PathBuf,
+    /// Path of the old version as printed after `a/`. In a repository
+    /// it is the same as `new_path`: the path from the top of the
+    /// working folder.
+    pub old_path: PathBuf,
+    /// Path of the new version as printed after `b/`
+    pub new_path: PathBuf,
     /// The old version. `None` for a new file.
     pub old: Option<FileVersion>,
     /// The new version. `None` for a deleted file.
@@ -79,7 +85,8 @@ pub fn diff_staged(git_dir: &Path, database: &Database) -> Result<Vec<FileChange
         changes.insert(
             entry.path.as_os_str().as_bytes().to_vec(),
             FileChange {
-                path: entry.path.clone(),
+                old_path: entry.path.clone(),
+                new_path: entry.path.clone(),
                 old,
                 new,
             },
@@ -92,7 +99,8 @@ pub fn diff_staged(git_dir: &Path, database: &Database) -> Result<Vec<FileChange
             changes.insert(
                 path.as_os_str().as_bytes().to_vec(),
                 FileChange {
-                    path: path.clone(),
+                    old_path: path.clone(),
+                    new_path: path.clone(),
                     old: Some(stored_version(database, mode, id)?),
                     new: None,
                 },
@@ -123,10 +131,11 @@ pub fn diff_unstaged(root: &Path, git_dir: &Path, database: &Database) -> Result
         let new = match compare_with_folder(root, entry, index_mtime, database)? {
             None => continue,
             Some(Change::Deleted) => None,
-            Some(_) => Some(folder_version(root, &entry.path, database)?),
+            Some(_) => Some(folder_version(root, &entry.path, database.hasher())?),
         };
         changes.push(FileChange {
-            path: entry.path.clone(),
+            old_path: entry.path.clone(),
+            new_path: entry.path.clone(),
             old: Some(stored_version(database, entry.mode, entry.id)?),
             new,
         });
@@ -143,14 +152,81 @@ fn stored_version(database: &Database, mode: Mode, id: ObjectId) -> Result<FileV
     })
 }
 
-/// The version of the file at `path` in the working folder `root`.
-fn folder_version(root: &Path, path: &Path, database: &Database) -> Result<FileVersion> {
+/// Changes between two files anywhere like `git diff --no-index`.
+/// `None` if they are the same.
+///
+/// `/dev/null` stands for a missing file so the other file is shown as
+/// new or deleted. Links are not followed. The paths are printed as they
+/// are given without a first `/` like in Git.
+///
+/// # Errors
+///
+/// Returns [`Error::CannotCompare`] for a folder or a special file, and
+/// the errors of reading the files.
+pub fn diff_no_index(
+    old_path: &Path,
+    new_path: &Path,
+    hasher: &dyn HashAlgorithm,
+) -> Result<Option<FileChange>> {
+    let old = any_file_version(old_path, hasher)?;
+    let new = any_file_version(new_path, hasher)?;
+
+    // Same kind of file and same content (or both missing)
+    if old == new {
+        return Ok(None);
+    }
+
+    // Missing file has no name of its own so the other name is used
+    // twice
+    let (old_name, new_name) = match (&old, &new) {
+        (None, _) => (new_path, new_path),
+        (_, None) => (old_path, old_path),
+        _ => (old_path, new_path),
+    };
+
+    Ok(Some(FileChange {
+        old_path: no_index_name(old_name),
+        new_path: no_index_name(new_name),
+        old,
+        new,
+    }))
+}
+
+/// The version of the file at `path` for `--no-index`. `None` for
+/// `/dev/null`.
+fn any_file_version(path: &Path, hasher: &dyn HashAlgorithm) -> Result<Option<FileVersion>> {
+    // Git compares the text so `//dev/null` is a real path
+    if path.as_os_str() == "/dev/null" {
+        return Ok(None);
+    }
+
+    // An empty root: `path` is used as it is
+    Ok(Some(folder_version(Path::new(""), path, hasher)?))
+}
+
+/// The name Git prints after `a/` or `b/` for a `--no-index` path: the
+/// path without its first `/` so `/tmp/x` becomes `a/tmp/x`.
+fn no_index_name(path: &Path) -> PathBuf {
+    let bytes = path.as_os_str().as_bytes();
+    let without_slash = bytes.strip_prefix(b"/").unwrap_or(bytes);
+    PathBuf::from(OsStr::from_bytes(without_slash))
+}
+
+/// Version of the file at `path` in the working folder `root`.
+fn folder_version(root: &Path, path: &Path, hasher: &dyn HashAlgorithm) -> Result<FileVersion> {
     let full_path = root.join(path);
     let metadata = fs::symlink_metadata(&full_path).context("read", &full_path)?;
     let mode = match file_mode(&metadata) {
+        // Git compares two folders file by file. wik does not.
+        Ok(Mode::Directory) => {
+            return Err(Error::CannotCompare {
+                path: full_path,
+                what: "folders",
+            });
+        }
         Ok(mode) => mode,
         Err(what) => {
-            return Err(Error::Unsupported {
+            return Err(Error::CannotCompare {
                 path: full_path,
                 what,
             });
@@ -158,7 +234,7 @@ fn folder_version(root: &Path, path: &Path, database: &Database) -> Result<FileV
     };
 
     let blob = read_blob(root, path, mode)?;
-    let id = blob.id(database.hasher());
+    let id = blob.id(hasher);
     let Object::Blob(data) = blob else {
         unreachable!("read_blob always returns a blob");
     };
@@ -170,17 +246,26 @@ fn folder_version(root: &Path, path: &Path, database: &Database) -> Result<FileV
 pub fn patch(changes: &[FileChange], algorithm: &dyn DiffAlgorithm) -> Vec<u8> {
     let mut out = Vec::new();
     for change in changes {
-        let path = change.path.as_os_str().as_bytes();
+        let old_path = change.old_path.as_os_str().as_bytes();
+        let new_path = change.new_path.as_os_str().as_bytes();
         match (&change.old, &change.new) {
             // A file that became a link (or a link that became a file) is
-            // shown as deleted and then added, like in Git
+            // shown as deleted and then added, like in Git. Each half
+            // uses its own path for both names.
             (Some(old), Some(new))
                 if (old.mode == Mode::Symlink) != (new.mode == Mode::Symlink) =>
             {
-                write_file(&mut out, path, Some(old), None, algorithm);
-                write_file(&mut out, path, None, Some(new), algorithm);
+                write_file(&mut out, old_path, old_path, Some(old), None, algorithm);
+                write_file(&mut out, new_path, new_path, None, Some(new), algorithm);
             }
-            (old, new) => write_file(&mut out, path, old.as_ref(), new.as_ref(), algorithm),
+            (old, new) => write_file(
+                &mut out,
+                old_path,
+                new_path,
+                old.as_ref(),
+                new.as_ref(),
+                algorithm,
+            ),
         }
     }
     out
@@ -189,7 +274,8 @@ pub fn patch(changes: &[FileChange], algorithm: &dyn DiffAlgorithm) -> Vec<u8> {
 /// Writes the header and the hunks of one file.
 fn write_file(
     out: &mut Vec<u8>,
-    path: &[u8],
+    old_path: &[u8],
+    new_path: &[u8],
     old: Option<&FileVersion>,
     new: Option<&FileVersion>,
     algorithm: &dyn DiffAlgorithm,
@@ -197,9 +283,9 @@ fn write_file(
     // 1. First line. It names the file twice: `a/` is the old
     //    version and `b/` the new one.
     out.extend_from_slice(b"diff --git a/");
-    out.extend_from_slice(path);
+    out.extend_from_slice(old_path);
     out.extend_from_slice(b" b/");
-    out.extend_from_slice(path);
+    out.extend_from_slice(new_path);
     out.push(b'\n');
 
     // 2. Modes and the short ids. Missing version has the id
@@ -244,8 +330,8 @@ fn write_file(
         return;
     }
 
-    let old_name = side_name(b"a/", path, old.is_some());
-    let new_name = side_name(b"b/", path, new.is_some());
+    let old_name = side_name(b"a/", old_path, old.is_some());
+    let new_name = side_name(b"b/", new_path, new.is_some());
 
     // Binary files are not shown line by line
     if is_binary(old_data) || is_binary(new_data) {
@@ -319,7 +405,8 @@ mod tests {
     /// The patch for one changed file `x` as a string
     fn show(old: Option<FileVersion>, new: Option<FileVersion>) -> String {
         let change = FileChange {
-            path: PathBuf::from("x"),
+            old_path: PathBuf::from("x"),
+            new_path: PathBuf::from("x"),
             old,
             new,
         };
@@ -424,5 +511,45 @@ mod tests {
         write_name_line(&mut out, b"+++ ", b"/dev/null");
 
         assert_eq!(out, b"--- a/a b\t\n+++ /dev/null\n");
+    }
+
+    #[test]
+    fn two_names_for_no_index() {
+        let change = FileChange {
+            old_path: PathBuf::from("old"),
+            new_path: PathBuf::from("new"),
+            old: version(Mode::File, "a\n"),
+            new: version(Mode::File, "b\n"),
+        };
+
+        assert!(
+            String::from_utf8(patch(&[change], &Myers))
+                .unwrap()
+                .starts_with(
+                    "diff --git a/old b/new\nindex 7898192..6178079 100644\n--- a/old\n+++ b/new\n"
+                )
+        );
+    }
+
+    #[test]
+    fn link_change_uses_each_name_for_its_half() {
+        let change = FileChange {
+            old_path: PathBuf::from("old"),
+            new_path: PathBuf::from("link"),
+            old: version(Mode::File, "a\n"),
+            new: version(Mode::Symlink, "a"),
+        };
+        let text = String::from_utf8(patch(&[change], &Myers)).unwrap();
+
+        assert!(text.starts_with("diff --git a/old b/old\ndeleted file mode 100644\n"));
+        assert!(text.contains("\ndiff --git a/link b/link\nnew file mode 120000\n"));
+    }
+
+    #[test]
+    fn no_index_names_lose_one_first_slash() {
+        assert_eq!(no_index_name(Path::new("/tmp/x")), Path::new("tmp/x"));
+        assert_eq!(no_index_name(Path::new("//tmp/x")).as_os_str(), "/tmp/x");
+        assert_eq!(no_index_name(Path::new("./a")).as_os_str(), "./a");
+        assert_eq!(no_index_name(Path::new("../a")).as_os_str(), "../a");
     }
 }

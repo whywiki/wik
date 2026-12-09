@@ -107,6 +107,16 @@ enum Command {
         #[arg(long, visible_alias = "staged")]
         cached: bool,
 
+        /// Compare two files anywhere no repository needed. Exits with 1
+        /// if they differ.
+        #[arg(long, requires = "paths", conflicts_with = "cached")]
+        no_index: bool,
+
+        /// With `--no-index`: the old file and the new file. `/dev/null`
+        /// stands for missing file.
+        #[arg(requires = "no_index", num_args = 2, value_names = ["OLD", "NEW"])]
+        paths: Vec<PathBuf>,
+
         /// Which algorithm finds the changed lines
         #[arg(long, value_enum, default_value_t = DiffAlgorithmChoice::Myers)]
         diff_algorithm: DiffAlgorithmChoice,
@@ -148,7 +158,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
 
     match run(cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             eprintln!("fatal: {err}");
             ExitCode::from(128)
@@ -157,7 +167,7 @@ fn main() -> ExitCode {
 }
 
 /// Runs commands
-fn run(cli: Cli) -> wik::Result<()> {
+fn run(cli: Cli) -> wik::Result<ExitCode> {
     let hasher: Box<dyn HashAlgorithm> = match cli.hash_impl {
         HashImpl::Crate => Box::new(Sha1Crate),
         HashImpl::Own => Box::new(Sha1Own),
@@ -323,8 +333,27 @@ fn run(cli: Cli) -> wik::Result<()> {
         }
         Command::Diff {
             cached,
+            no_index,
+            paths,
             diff_algorithm,
         } => {
+            let algorithm: &dyn DiffAlgorithm = match diff_algorithm {
+                DiffAlgorithmChoice::Myers => &Myers,
+                DiffAlgorithmChoice::Lcs => &Lcs,
+            };
+
+            // Two files anywhere. clap makes sure there are two paths.
+            if no_index && let [old, new] = paths.as_slice() {
+                let Some(change) = wik::diff_no_index(old, new, hasher.as_ref())? else {
+                    return Ok(ExitCode::SUCCESS);
+                };
+                io::stdout()
+                    .lock()
+                    .write_all(&wik::patch(&[change], algorithm))?;
+                // Like Git: 1 means the files differ
+                return Ok(ExitCode::from(1));
+            }
+
             let git_dir = wik::find_git_dir(&env::current_dir()?)?;
 
             // in practice else never runs
@@ -339,16 +368,12 @@ fn run(cli: Cli) -> wik::Result<()> {
                 wik::diff_unstaged(root, &git_dir, &database)?
             };
 
-            let algorithm: &dyn DiffAlgorithm = match diff_algorithm {
-                DiffAlgorithmChoice::Myers => &Myers,
-                DiffAlgorithmChoice::Lcs => &Lcs,
-            };
             io::stdout()
                 .lock()
                 .write_all(&wik::patch(&changes, algorithm))?;
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Line Git prints after commit like

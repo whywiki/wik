@@ -120,6 +120,14 @@ pub enum Error {
 
     /// The commit would have the same files as its parent
     NoChanges,
+
+    /// File `diff` cannot compare
+    CannotCompare {
+        /// File
+        path: PathBuf,
+        /// What kind of file it is
+        what: &'static str,
+    },
 }
 
 /// `wik::Result<T>` is short for `Result<T, wik::Error>`
@@ -189,6 +197,13 @@ impl fmt::Display for Error {
             ),
             Self::BadObject { id, what } => write!(f, "cannot read object {id}: {what}"),
             Self::NoChanges => write!(f, "no changes added to commit"),
+            Self::CannotCompare { path, what } => {
+                write!(
+                    f,
+                    "cannot compare {}: {what} are not supported",
+                    path.display()
+                )
+            }
         }
     }
 }
