@@ -5,6 +5,7 @@ mod add;
 mod cat_file;
 mod commit;
 mod commit_tree;
+mod diff;
 mod hash_impl;
 mod hash_object;
 mod helpers;

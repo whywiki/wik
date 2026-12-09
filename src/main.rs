@@ -8,8 +8,9 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use wik::{
-    Change, Commit, CommitOutcome, Database, Error, HashAlgorithm, Head, Index, InitOutcome, Mode,
-    Object, ObjectId, Sha1Crate, Sha1Own, Status, author_and_committer,
+    Change, Commit, CommitOutcome, Database, DiffAlgorithm, Error, HashAlgorithm, Head, Index,
+    InitOutcome, Lcs, Mode, Myers, Object, ObjectId, Sha1Crate, Sha1Own, Status,
+    author_and_committer,
 };
 
 /// wik: git compatible Version Control System
@@ -32,6 +33,15 @@ enum HashImpl {
     Crate,
     /// wik own implementation
     Own,
+}
+
+/// Diff algorithms `diff` can use
+#[derive(Clone, Copy, ValueEnum)]
+enum DiffAlgorithmChoice {
+    /// Myers: shortest diff, fast when the texts are similar
+    Myers,
+    /// Longest common subsequence: shortest diff from a full table
+    Lcs,
 }
 
 #[derive(Subcommand)]
@@ -89,6 +99,17 @@ enum Command {
         /// One line per file in the format of `git status --porcelain`
         #[arg(long)]
         porcelain: bool,
+    },
+
+    /// Show changes that are not added yet or added with `--cached`
+    Diff {
+        /// Compare `HEAD` with the index: what the next commit would change
+        #[arg(long, visible_alias = "staged")]
+        cached: bool,
+
+        /// Which algorithm finds the changed lines
+        #[arg(long, value_enum, default_value_t = DiffAlgorithmChoice::Myers)]
+        diff_algorithm: DiffAlgorithmChoice,
     },
 
     /// Show the files in the index
@@ -299,6 +320,32 @@ fn run(cli: Cli) -> wik::Result<()> {
             } else {
                 print_status(&mut out, &status)?;
             }
+        }
+        Command::Diff {
+            cached,
+            diff_algorithm,
+        } => {
+            let git_dir = wik::find_git_dir(&env::current_dir()?)?;
+
+            // in practice else never runs
+            let Some(root) = git_dir.parent() else {
+                return Err(Error::NotARepository);
+            };
+
+            let database = Database::new(&git_dir, hasher);
+            let changes = if cached {
+                wik::diff_staged(&git_dir, &database)?
+            } else {
+                wik::diff_unstaged(root, &git_dir, &database)?
+            };
+
+            let algorithm: &dyn DiffAlgorithm = match diff_algorithm {
+                DiffAlgorithmChoice::Myers => &Myers,
+                DiffAlgorithmChoice::Lcs => &Lcs,
+            };
+            io::stdout()
+                .lock()
+                .write_all(&wik::patch(&changes, algorithm))?;
         }
     }
     Ok(())

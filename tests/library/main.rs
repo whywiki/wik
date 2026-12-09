@@ -5,6 +5,7 @@ mod add;
 mod commit;
 mod commit_tree;
 mod database;
+mod diff;
 mod find_git_dir;
 mod hash_object;
 mod helpers;
