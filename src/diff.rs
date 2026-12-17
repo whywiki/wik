@@ -4,10 +4,12 @@
 //! or insert a line from the new text. A good diff keeps as many lines as
 //! possible.
 
+mod histogram;
 mod lcs;
 mod myers;
 mod unified;
 
+pub use histogram::Histogram;
 pub use lcs::Lcs;
 pub use myers::Myers;
 pub use unified::unified;

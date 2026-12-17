@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use tempfile::TempDir;
-use wik::{DiffAlgorithm, Lcs, Myers, lines, unified};
+use wik::{DiffAlgorithm, Histogram, Lcs, Myers, lines, unified};
 
 /// The hunks `git diff --no-index` prints for two files: its output
 /// without the four header lines (`diff --git`, `index`, `---`, `+++`).
@@ -98,7 +98,7 @@ fn hunks_match_git_diff() {
 
         let expected = git_hunks(&old_path, &new_path);
         let (a, b) = (lines(old.as_bytes()), lines(new.as_bytes()));
-        for algorithm in [&Myers as &dyn DiffAlgorithm, &Lcs] {
+        for algorithm in [&Myers as &dyn DiffAlgorithm, &Lcs, &Histogram] {
             let ours = unified(&a, &b, &algorithm.diff(&a, &b));
             assert_eq!(
                 String::from_utf8(ours).unwrap(),

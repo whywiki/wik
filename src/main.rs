@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use wik::{
-    Change, Commit, CommitOutcome, Database, DiffAlgorithm, Error, HashAlgorithm, Head, Index,
-    InitOutcome, Lcs, Mode, Myers, Object, ObjectId, Sha1Crate, Sha1Own, Status,
+    Change, Commit, CommitOutcome, Database, DiffAlgorithm, Error, HashAlgorithm, Head, Histogram,
+    Index, InitOutcome, Lcs, Mode, Myers, Object, ObjectId, Sha1Crate, Sha1Own, Status,
     author_and_committer,
 };
 
@@ -42,6 +42,8 @@ enum DiffAlgorithmChoice {
     Myers,
     /// Longest common subsequence: shortest diff from a full table
     Lcs,
+    /// Histogram: lines up the texts on rare lines, often easier to read
+    Histogram,
 }
 
 #[derive(Subcommand)]
@@ -340,6 +342,7 @@ fn run(cli: Cli) -> wik::Result<ExitCode> {
             let algorithm: &dyn DiffAlgorithm = match diff_algorithm {
                 DiffAlgorithmChoice::Myers => &Myers,
                 DiffAlgorithmChoice::Lcs => &Lcs,
+                DiffAlgorithmChoice::Histogram => &Histogram,
             };
 
             // Two files anywhere. clap makes sure there are two paths.
