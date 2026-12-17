@@ -7,7 +7,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use tempfile::TempDir;
-use wik::{Database, DiffAlgorithm, Lcs, Myers, Sha1Crate};
+use wik::{Database, DiffAlgorithm, Histogram, Lcs, Myers, Sha1Crate};
 
 use crate::helpers::git;
 
@@ -204,7 +204,7 @@ fn assert_same_as_git(repo: &Path, round: usize) {
     let git_unstaged = git(repo, &GIT_DIFF);
     let git_staged = git(repo, &[&GIT_DIFF[..], &["--cached"]].concat());
 
-    for algorithm in [&Myers as &dyn DiffAlgorithm, &Lcs] {
+    for algorithm in [&Myers as &dyn DiffAlgorithm, &Lcs, &Histogram] {
         let ours = String::from_utf8(wik::patch(&unstaged, algorithm)).expect("not UTF-8");
         assert_eq!(ours, git_unstaged, "git diff, round {round}");
 

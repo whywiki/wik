@@ -129,9 +129,17 @@ fn no_index_matches_git() {
         [absolute, "new"],
     ];
 
+    // wik algorithm and Git algorithm that must print the same. Git
+    // has no LCS but these files have only one shortest diff
+    let algorithms = [
+        ("--diff-algorithm=myers", "--diff-algorithm=myers"),
+        ("--diff-algorithm=lcs", "--diff-algorithm=myers"),
+        ("--diff-algorithm=histogram", "--diff-algorithm=histogram"),
+    ];
+
     for [old, new] in pairs {
-        let git = git_no_index(dir, &[old, new]);
-        for algorithm in ["--diff-algorithm=myers", "--diff-algorithm=lcs"] {
+        for (algorithm, git_algorithm) in algorithms {
+            let git = git_no_index(dir, &[git_algorithm, old, new]);
             let ours = wik(dir, &["diff", "--no-index", algorithm, old, new]);
 
             assert_eq!(stdout(&ours), stdout(&git), "{old} {new} {algorithm}");
