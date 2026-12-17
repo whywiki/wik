@@ -10,7 +10,7 @@
 //! anchors. Line that appears once makes a good one. The result is often
 //! easier to read than Myers but not always the shortest.
 //!
-//! Rules follow Git's `xdiff/xhistogramc`.
+//! Rules follow Git's `xdiff/xhistogram.c`.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -443,6 +443,43 @@ mod tests {
                 Edit::Delete { a: 7 },
                 Edit::Delete { a: 8 },
                 Edit::Insert { b: 6 },
+            ]
+        );
+    }
+
+    #[test]
+    fn new_lines_inside_block_are_skipped_like_git() {
+        // Found by a random search. Trying the third `b` again would pair
+        // it with another old `b` and keep different lines than Git.
+        assert_eq!(
+            diff("bcbcbb", "bcbb"),
+            [
+                Edit::Keep { a: 0, b: 0 },
+                Edit::Keep { a: 1, b: 1 },
+                Edit::Keep { a: 2, b: 2 },
+                Edit::Delete { a: 3 },
+                Edit::Keep { a: 4, b: 3 },
+                Edit::Delete { a: 5 },
+            ]
+        );
+    }
+
+    #[test]
+    fn matches_inside_block_are_skipped_like_git() {
+        // Found by a random search. Trying the old `b`s inside the first
+        // block again would keep different lines than Git.
+        assert_eq!(
+            diff("dbbbbaaab", "aab"),
+            [
+                Edit::Delete { a: 0 },
+                Edit::Delete { a: 1 },
+                Edit::Delete { a: 2 },
+                Edit::Delete { a: 3 },
+                Edit::Delete { a: 4 },
+                Edit::Keep { a: 5, b: 0 },
+                Edit::Keep { a: 6, b: 1 },
+                Edit::Delete { a: 7 },
+                Edit::Keep { a: 8, b: 2 },
             ]
         );
     }
