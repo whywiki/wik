@@ -13,6 +13,9 @@ use std::path::{Path, PathBuf};
 use crate::error::IoResultExt;
 use crate::{Error, Lockfile, ObjectId, Result};
 
+/// How many symbolic refs in a row [`Refs::resolve`] follows
+const MAX_SYMBOLIC_DEPTH: usize = 5;
+
 /// What `HEAD` points to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Head {
@@ -102,6 +105,56 @@ impl Refs {
         }
     }
 
+    /// Reads the id that the ref `name` points to like [`Refs::read_ref`]
+    /// but symbolic ref like `HEAD` (`ref: refs/heads/main`) is followed
+    /// to the ref it names.
+    ///
+    /// `None` means the ref or the ref it names does not exist. Folder
+    /// like `refs/heads` is not a ref either.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::BrokenRef`] if a ref holds neither an id nor a
+    /// safe ref name or if more than `MAX_SYMBOLIC_DEPTH` symbolic refs
+    /// follow each other, and [`Error::Fs`] if a file cannot be read.
+    pub fn resolve(&self, name: &str) -> Result<Option<ObjectId>> {
+        let mut name = name.to_string();
+
+        for _ in 0..=MAX_SYMBOLIC_DEPTH {
+            let path = self.git_dir.join(&name);
+            let content = match fs::read_to_string(&path) {
+                Ok(content) => content,
+                // Not loose ref: maybe a packed one. Packed refs are
+                // never symbolic.
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        io::ErrorKind::NotFound
+                            | io::ErrorKind::IsADirectory
+                            | io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    return self.read_packed_ref(&name);
+                }
+                Err(source) => {
+                    return Err(Error::Fs {
+                        action: "read",
+                        path,
+                        source,
+                    });
+                }
+            };
+
+            match content.trim_end().strip_prefix("ref: ") {
+                Some(target) if is_safe_ref_name(target) => name = target.to_string(),
+                Some(_) => return Err(Error::BrokenRef { name }),
+                None => return parse_id(&name, content.trim_end()).map(Some),
+            }
+        }
+        // Too many symbolic refs in a row, maybe a loop
+        Err(Error::BrokenRef { name })
+    }
+
     /// Looks for the ref `name` in `packed-refs`.
     fn read_packed_ref(&self, name: &str) -> Result<Option<ObjectId>> {
         let path = self.git_dir.join("packed-refs");
@@ -167,7 +220,7 @@ fn parse_id(name: &str, text: &str) -> Result<ObjectId> {
 
 /// Whether `name` is safe to use as a path inside `.git`: it starts with
 /// `refs/` and has no empty `.` or `..` parts.
-fn is_safe_ref_name(name: &str) -> bool {
+pub(crate) fn is_safe_ref_name(name: &str) -> bool {
     let Some(rest) = name.strip_prefix("refs/") else {
         return false;
     };
