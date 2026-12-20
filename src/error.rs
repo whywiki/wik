@@ -128,6 +128,12 @@ pub enum Error {
         /// What kind of file it is
         what: &'static str,
     },
+
+    /// Revision name that points to nothing
+    UnknownRevision {
+        /// Given
+        name: String,
+    },
 }
 
 /// `wik::Result<T>` is short for `Result<T, wik::Error>`
@@ -204,6 +210,7 @@ impl fmt::Display for Error {
                     path.display()
                 )
             }
+            Self::UnknownRevision { name } => write!(f, "unknown revision {name}"),
         }
     }
 }
