@@ -124,6 +124,14 @@ enum Command {
         diff_algorithm: DiffAlgorithmChoice,
     },
 
+    /// Show the commit id that revision names point to like `HEAD~2`
+    RevParse {
+        /// Revision names: full id, ref like `main` or `HEAD`, then
+        /// steps like `~2` (first parent twice) or `^2` (second parent)
+        #[arg(required = true)]
+        revisions: Vec<String>,
+    },
+
     /// Show the files in the index
     LsFiles {
         /// Also show mode, blob id and stage of each file
@@ -279,6 +287,20 @@ fn run(cli: Cli) -> wik::Result<ExitCode> {
             } else {
                 // Blobs and commits are shown as they are stored
                 out.write_all(&content)?;
+            }
+        }
+        Command::RevParse { revisions } => {
+            let git_dir = wik::find_git_dir(&env::current_dir()?)?;
+            let database = Database::new(&git_dir, hasher);
+
+            // All names are resolved first so wrong one prints nothing
+            let mut ids = Vec::new();
+            for revision in &revisions {
+                ids.push(wik::resolve_revision(&git_dir, &database, revision)?);
+            }
+            let mut out = io::stdout().lock();
+            for id in ids {
+                writeln!(out, "{id}")?;
             }
         }
         Command::LsFiles { stage } => {

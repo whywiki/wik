@@ -13,6 +13,7 @@ mod object;
 mod patch;
 mod refs;
 mod repository;
+mod revision;
 mod status;
 mod tree_builder;
 mod workspace;
@@ -30,5 +31,6 @@ pub use object::{Commit, Entry, Mode, Object, ObjectId, Signature, Tree, hash_fi
 pub use patch::{FileChange, FileVersion, diff_no_index, diff_staged, diff_unstaged, patch};
 pub use refs::{Head, Refs};
 pub use repository::{InitOutcome, find_git_dir, init};
+pub use revision::resolve_revision;
 pub use status::{Change, FileStatus, Status, status};
 pub use workspace::snapshot;
