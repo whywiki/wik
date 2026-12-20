@@ -13,6 +13,7 @@ mod index;
 mod init;
 mod load;
 mod refs;
+mod revision;
 mod snapshot;
 mod status;
 mod unified;
