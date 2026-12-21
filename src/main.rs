@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use wik::{
     Change, Commit, CommitOutcome, Database, DiffAlgorithm, Error, HashAlgorithm, Head, Histogram,
-    Index, InitOutcome, Lcs, Mode, Myers, Object, ObjectId, Sha1Crate, Sha1Own, Status,
+    Index, InitOutcome, Lcs, Mode, Myers, Object, ObjectId, Order, Sha1Crate, Sha1Own, Status,
     author_and_committer,
 };
 
@@ -33,6 +33,19 @@ enum HashImpl {
     Crate,
     /// wik own implementation
     Own,
+}
+
+/// Orders `log` can show commits in
+#[derive(Clone, Copy, ValueEnum)]
+enum OrderChoice {
+    /// Newest first by committer date (Git default)
+    Date,
+    /// No parent before its children (Git `--topo-order`, Kahn algorithm)
+    Topo,
+    /// Depth-first: first parent all the way down, then the others
+    Dfs,
+    /// Breadth-first: parents, then grandparents, and so on
+    Bfs,
 }
 
 /// Diff algorithms `diff` can use
@@ -122,6 +135,29 @@ enum Command {
         /// Which algorithm finds the changed lines
         #[arg(long, value_enum, default_value_t = DiffAlgorithmChoice::Myers)]
         diff_algorithm: DiffAlgorithmChoice,
+    },
+
+    /// Show commits reachable from commit, newest first
+    Log {
+        /// Commit to start from
+        #[arg(default_value = "HEAD")]
+        revision: String,
+
+        /// Order of the commits
+        #[arg(long, value_enum, default_value_t = OrderChoice::Date)]
+        order: OrderChoice,
+
+        /// Same as `--order=topo` under Git name
+        #[arg(long, conflicts_with = "order")]
+        topo_order: bool,
+
+        /// Show at most this many commits
+        #[arg(short = 'n', long)]
+        max_count: Option<usize>,
+
+        /// One line per commit: the short id and the subject
+        #[arg(long)]
+        oneline: bool,
     },
 
     /// Show the commit id that revision names point to like `HEAD~2`
@@ -287,6 +323,40 @@ fn run(cli: Cli) -> wik::Result<ExitCode> {
             } else {
                 // Blobs and commits are shown as they are stored
                 out.write_all(&content)?;
+            }
+        }
+        Command::Log {
+            revision,
+            order,
+            topo_order,
+            max_count,
+            oneline,
+        } => {
+            let git_dir = wik::find_git_dir(&env::current_dir()?)?;
+            let database = Database::new(&git_dir, hasher);
+            let start = wik::resolve_revision(&git_dir, &database, &revision)?;
+
+            let order = match order {
+                _ if topo_order => Order::Topo,
+                OrderChoice::Date => Order::Date,
+                OrderChoice::Topo => Order::Topo,
+                OrderChoice::Dfs => Order::Dfs,
+                OrderChoice::Bfs => Order::Bfs,
+            };
+            let ids = wik::log(&database, start, order, max_count)?;
+
+            let mut out = io::stdout().lock();
+            for (number, id) in ids.into_iter().enumerate() {
+                let commit = database.load_commit(id)?;
+                if oneline {
+                    out.write_all(wik::format_oneline(id, &commit).as_bytes())?;
+                } else {
+                    // Blank line between commits
+                    if number > 0 {
+                        writeln!(out)?;
+                    }
+                    out.write_all(wik::format_commit(id, &commit).as_bytes())?;
+                }
             }
         }
         Command::RevParse { revisions } => {
