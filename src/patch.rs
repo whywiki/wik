@@ -22,9 +22,6 @@ use crate::{Database, Error, HashAlgorithm, Index, Mode, Object, ObjectId, Refs,
 /// decide if it is binary.
 const BINARY_CHECK_LENGTH: usize = 8000;
 
-/// The length of the short ids in the `index` line.
-const SHORT_ID_LENGTH: usize = 7;
-
 /// The short id of a missing version.
 const NULL_ID: &str = "0000000";
 
@@ -294,21 +291,21 @@ fn write_file(
     match (old, new) {
         (None, Some(new)) => {
             write_line(out, format!("new file mode {}", new.mode.as_str()));
-            write_line(out, format!("index {}..{}", NULL_ID, short(new.id)));
+            write_line(out, format!("index {}..{}", NULL_ID, new.id.short()));
         }
         (Some(old), None) => {
             write_line(out, format!("deleted file mode {}", old.mode.as_str()));
-            write_line(out, format!("index {}..{}", short(old.id), NULL_ID));
+            write_line(out, format!("index {}..{}", old.id.short(), NULL_ID));
         }
         (Some(old), Some(new)) if old.mode != new.mode => {
             write_line(out, format!("old mode {}", old.mode.as_str()));
             write_line(out, format!("new mode {}", new.mode.as_str()));
             if old.id != new.id {
-                write_line(out, format!("index {}..{}", short(old.id), short(new.id)));
+                write_line(out, format!("index {}..{}", old.id.short(), new.id.short()));
             }
         }
         (Some(old), Some(new)) => {
-            let ids = format!("{}..{}", short(old.id), short(new.id));
+            let ids = format!("{}..{}", old.id.short(), new.id.short());
             write_line(out, format!("index {ids} {}", new.mode.as_str()));
         }
         // Not a change nothing more to write
@@ -348,11 +345,6 @@ fn write_file(
     write_name_line(out, b"--- ", &old_name);
     write_name_line(out, b"+++ ", &new_name);
     out.extend_from_slice(&unified(&a, &b, &edits));
-}
-
-/// The first `SHORT_ID_LENGTH` hex digits of `id`.
-fn short(id: ObjectId) -> String {
-    id.to_string()[..SHORT_ID_LENGTH].to_string()
 }
 
 /// Writes `text` and a `\n`.

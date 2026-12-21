@@ -10,6 +10,7 @@ mod hash_impl;
 mod hash_object;
 mod helpers;
 mod init;
+mod log;
 mod ls_files;
 mod rev_parse;
 mod status;

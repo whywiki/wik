@@ -5,10 +5,14 @@ use std::str::FromStr;
 
 use crate::Error;
 
+/// Length of a short id. Git makes it longer when 7 digits are not
+/// unique which only happens in very large repositories.
+const SHORT_LENGTH: usize = 7;
+
 /// The id of an object: the hash of its header and content.
 ///
 /// One variant per hash format Git supports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ObjectId {
     /// A 20-byte SHA-1 hash
     Sha1([u8; 20]),
@@ -20,6 +24,11 @@ impl ObjectId {
         match self {
             Self::Sha1(bytes) => bytes,
         }
+    }
+
+    /// First 7 hex digits as Git shorten ids in `log` and `diff`
+    pub fn short(&self) -> String {
+        self.to_string()[..SHORT_LENGTH].to_string()
     }
 }
 
