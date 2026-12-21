@@ -12,6 +12,7 @@ mod helpers;
 mod index;
 mod init;
 mod load;
+mod log;
 mod refs;
 mod revision;
 mod snapshot;
